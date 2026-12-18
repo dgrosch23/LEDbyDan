@@ -82,7 +82,7 @@ method Config
    /* Courses sent with no grade (usually in progress): blank = skip them
       (logged); a grade code, e.g. "IP", loads them with that grade. It must
       be valid for the grading scheme/basis. */
-   %This.UngradedCourseGrade = "";
+   %This.UngradedCourseGrade = "IP";
 
    /* E = external organization */
    %This.TrnsfrSrcType = "E";
