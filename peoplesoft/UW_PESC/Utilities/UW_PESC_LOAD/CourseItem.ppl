@@ -18,9 +18,16 @@ class CourseItem
    property number TermYear;
    property string ExtTermType;
    property string ExtTerm;
+   /* crosswalk EXT_TERM key tried first, e.g. "QUARTER:10" (for messages) */
+   property string TermKey;
    property date BeginDt;
    property date EndDt;
    property string UnitType;
+   /* CourseCreditValue, or CourseCreditEarned when no value is sent */
+   property number UnitsTaken;
+   /* CRSE_GRADE_INPUT to load: crosswalked grade, or
+      Config.UngradedCourseGrade for a course with no grade */
+   property string Grade;
    property string SkipReason;
    property string NoTransferReason;
 end-class;
@@ -31,7 +38,10 @@ method CourseItem
    %This.TermYear = 0;
    %This.ExtTermType = "";
    %This.ExtTerm = "";
+   %This.TermKey = "";
    %This.UnitType = "";
+   %This.UnitsTaken = 0;
+   %This.Grade = "";
    %This.SkipReason = "";
    %This.NoTransferReason = "";
 end-method;

@@ -271,8 +271,8 @@ method FillDetail
    &row.SCHOOL_SUBJECT_0 = Upper(&c.CourseSubjectAbbreviation);
    &row.SCHOOL_CRSE_NBR = Upper(&c.CourseNumber);
    &row.DESCR_0 = Left(&c.CourseTitle, &cfg.DescrLength);
-   &row.UNT_TAKEN_1 = &c.CourseCreditValue;
-   &v = &xw.CourseGrade(&c.CourseAcademicGradeScaleCode, &c.CourseAcademicGrade);
+   &row.UNT_TAKEN_1 = &item.UnitsTaken;
+   &v = &item.Grade;
    If All(&v) Then
       &row.CRSE_GRADE_INPUT_0 = &v;
    End-If;

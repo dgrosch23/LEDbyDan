@@ -36,6 +36,7 @@ class Config
    property string ExtGradingBasis;
    property string DefaultExtCrseType;
    property string DefaultCourseLevel;
+   property string UngradedCourseGrade;
 
    /* ---- TRNS_CRSE_MNL constants ---- */
    property string TrnsfrSrcType;
@@ -78,6 +79,10 @@ method Config
    /* EXT_COURSE.COURSE_LEVEL is required: used when crosswalk
       COURSE_LEVEL has no row for CourseLevel / CourseCreditLevel */
    %This.DefaultCourseLevel = "RG";
+   /* Courses sent with no grade (usually in progress): blank = skip them
+      (logged); a grade code, e.g. "IP", loads them with that grade. It must
+      be valid for the grading scheme/basis. */
+   %This.UngradedCourseGrade = "";
 
    /* E = external organization */
    %This.TrnsfrSrcType = "E";

@@ -161,6 +161,20 @@ Course rules:
 | `CourseCreditBasis = TransferCredit` (credit from a third school) | skipped | skipped |
 | No subject or course number | skipped | skipped |
 | Grade status in `SKIP_GRADE_STATUS` or basis in `SKIP_CREDIT_BASIS` | loaded | skipped |
+| No grade (usually in progress) and `Config.UngradedCourseGrade` blank | skipped (logged) | skipped |
+| No grade and `Config.UngradedCourseGrade` set, e.g. `IP` | loaded with that grade | loaded with that grade |
+
+Units taken come from `CourseCreditValue`. When a sender leaves it out and
+sends only `CourseCreditEarned`, as some do for prior or exam credit, the
+earned credit is used instead.
+
+**EXT_TERM is checked before anything saves.** EXT_TERM is required on
+every course. If any course that would load has no `EXT_TERM` crosswalk
+row, that school is stopped before its first save. The error lists the
+keys to add, with a count for each, e.g.
+`No EXT_TERM crosswalk for QUARTER:10 (12 course(s)), QUARTER:01 (6 course(s))`.
+A dry run (`MODULES = NONE`) reports the same list as a warning, which is a
+quick way to find a new sender's missing term rows.
 
 ## Setup: the crosswalk table
 
@@ -313,6 +327,48 @@ deserialization before this package ever runs.
 `class AcademicSummaryE1Type;`, `class EmailType;`, `class GPAType;` and
 `class TestsType;` have a stray semicolon after the class name. If they
 already compile, ignore it.
+
+### Parchment's `StudentExtension` wrapper
+
+Real Parchment files wrap the CGER data one level deeper, in a
+namespace-prefixed element:
+
+```xml
+<UserDefinedExtensions>
+  <AcRecExt:StudentExtension xmlns:AcRecExt="urn:com:parchment:...">
+    <CGERData>...</CGERData>
+  </AcRecExt:StudentExtension>
+</UserDefinedExtensions>
+```
+
+`UserDefinedExtensionsType` expects `CGERData` directly under
+`UserDefinedExtensions`, so it finds nothing here. The XML reader keeps
+namespace prefixes in member names, so the schema has to name the
+element with its prefix. Add a class for the wrapper and point the
+schema at the prefixed name with `WithKey()`:
+
+```
+/* UW_PESC:StudentExtensionType */
+class StudentExtensionType
+   property array of UW_PESC:CGERDataType CGERData;
+   method BuildSchema(&serializer As UW_DATA_SOURCE_UTILITIES:Serializer);
+end-class;
+   ... BuildSchema: AddObjectArray("CGERData", "UW_PESC:CGERDataType"); Register
+
+/* UW_PESC:UserDefinedExtensionsType: add a property and its schema entry */
+   property UW_PESC:StudentExtensionType StudentExtension;
+   ...
+   &UserDefinedExtSchema.AddObject("StudentExtension", "UW_PESC:StudentExtensionType");
+   &UserDefinedExtSchema.WithKey("AcRecExt:StudentExtension");
+```
+
+Keep the existing `CGERData` entry too, so files without the wrapper
+still work. Code that reads CGER data then checks
+`UserDefinedExtensions.StudentExtension.CGERData` first and falls back to
+`UserDefinedExtensions.CGERData`. The loader in this package doesn't read
+the extension, so this only matters to your own code that uses CGER data.
+The `AcRecExt` prefix is Parchment's choice. If another sender uses a
+different prefix for the same element, it needs its own `WithKey()` entry.
 
 ## First-run checklist
 

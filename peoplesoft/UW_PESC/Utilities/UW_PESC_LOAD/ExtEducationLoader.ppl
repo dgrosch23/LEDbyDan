@@ -449,7 +449,7 @@ method FillCourses
          If &chk.IsSet(&item.UnitType) Then
             &row.UNT_TYPE_2 = &item.UnitType;
          End-If;
-         &row.UNT_TAKEN_0 = &c.CourseCreditValue;
+         &row.UNT_TAKEN_0 = &item.UnitsTaken;
 
          If &chk.IsSet(&cfg.ExtGradingScheme) Then
             &row.GRADING_SCHEME_0 = &cfg.ExtGradingScheme;
@@ -463,7 +463,7 @@ method FillCourses
          If All(&v) Then
             &row.GRADING_BASIS_0 = &v;
          End-If;
-         &v = &xw.CourseGrade(&c.CourseAcademicGradeScaleCode, &c.CourseAcademicGrade);
+         &v = &item.Grade;
          If All(&v) Then
             &row.CRSE_GRADE_INPUT = &v;
          End-If;

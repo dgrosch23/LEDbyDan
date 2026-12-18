@@ -68,6 +68,7 @@ private
    method ResolveModules() Returns UW_PESC:Utilities:UW_PESC_LOAD:Modules;
    method IsDuplicateModel(&ctx As UW_PESC:Utilities:UW_PESC_LOAD:RecordContext) Returns boolean;
    method LogDryRun(&ctx As UW_PESC:Utilities:UW_PESC_LOAD:RecordContext);
+   method MissingTerms(&ctx As UW_PESC:Utilities:UW_PESC_LOAD:RecordContext) Returns string;
    method FindMatch(&contexts As array of any, &ctx As UW_PESC:Utilities:UW_PESC_LOAD:RecordContext) Returns integer;
    method MergeInto(&target As UW_PESC:Utilities:UW_PESC_LOAD:RecordContext, &src As UW_PESC:Utilities:UW_PESC_LOAD:RecordContext);
    method ParseDate(&text As string) Returns date;
@@ -98,6 +99,7 @@ method Load
    Local integer &at, &n;
    Local integer &i;
    Local UW_PESC:Utilities:UW_PESC_LOAD:StudentMatcher &matcher;
+   Local string &missing;
    Local array of string &matches;
 
    &res = create UW_PESC:Utilities:UW_PESC_LOAD:LoadResult();
@@ -186,52 +188,70 @@ method Load
       &ctx = &contexts [&n];
       &i = &ctx.RecordIndex;
 
-      If Not &mods.AnySelected() Then
-         %This.LogDryRun(&ctx);
-      Else
-         /* duplicate check: by transcript date when External Education
-            is loaded, otherwise by an existing Manual model */
-         &dup = False;
-         If %This.Config.SkipDuplicateTranscripts Then
-            If &mods.ExtData Then
-               If %This.IsDuplicate(&ctx) Then
-                  &dup = True;
-                  &res.Warn(&i, "A transcript dated " | &ctx.TranscriptDt | " is already on file for " | &ctx.ExtOrgId | " / " | &ctx.ExtCareer | "; record(s) " | &ctx.RecordLabel | " skipped.");
-               End-If;
-            Else
-               If %This.IsDuplicateModel(&ctx) Then
-                  &dup = True;
-                  &res.Warn(&i, "A Course Credits - Manual model already exists for " | &ctx.ExtOrgId | " / " | &ctx.AcadCareer | "; record(s) " | &ctx.RecordLabel | " skipped.");
-               End-If;
-            End-If;
+      /* EXT_TERM is required on courses: stop this school before any save
+         if a course's term has no crosswalk row */
+      &missing = "";
+      If &mods.ExtCourses Or
+            &mods.ManualCredit Or
+            Not &mods.AnySelected() Then
+         &missing = %This.MissingTerms(&ctx);
+      End-If;
+
+      If All(&missing) Then
+         If Not &mods.AnySelected() Then
+            %This.LogDryRun(&ctx);
+            &res.Warn(&i, "Dry run: no EXT_TERM crosswalk for " | &missing | ". A real load would stop here.");
+         Else
+            &res.Err(&i, "No EXT_TERM crosswalk for " | &missing | ". EXT_TERM is required on every course, so nothing was loaded for record(s) " | &ctx.RecordLabel | ". Add EXT_TERM rows for these keys (or a '*:<month>' row) and load the file again.");
          End-If;
-
-         If Not &dup Then
-            &ctx.ExtEdSaved = True;
-            If &mods.ExtData Then
-               &ctx.ExtDataNbr = %This.NextDataNbr(&ctx);
-               &ctx.ExtEdSaved = &extEd.Load(&ctx, &mods);
+      Else
+         If Not &mods.AnySelected() Then
+            %This.LogDryRun(&ctx);
+         Else
+            /* duplicate check: by transcript date when External Education
+               is loaded, otherwise by an existing Manual model */
+            &dup = False;
+            If %This.Config.SkipDuplicateTranscripts Then
+               If &mods.ExtData Then
+                  If %This.IsDuplicate(&ctx) Then
+                     &dup = True;
+                     &res.Warn(&i, "A transcript dated " | &ctx.TranscriptDt | " is already on file for " | &ctx.ExtOrgId | " / " | &ctx.ExtCareer | "; record(s) " | &ctx.RecordLabel | " skipped.");
+                  End-If;
+               Else
+                  If %This.IsDuplicateModel(&ctx) Then
+                     &dup = True;
+                     &res.Warn(&i, "A Course Credits - Manual model already exists for " | &ctx.ExtOrgId | " / " | &ctx.AcadCareer | "; record(s) " | &ctx.RecordLabel | " skipped.");
+                  End-If;
+               End-If;
             End-If;
 
-            /* CCM runs only if External Education (when selected) saved */
-            If &ctx.ExtEdSaved Then
-               &res.RecordsLoaded = &res.RecordsLoaded + 1;
-
-               /* Commit External Education first, so a CCM failure can't
-                  roll it back. */
-               If %This.Config.CommitEachRecord And
-                     &mods.ExtData Then
-                  CommitWork();
-                  &res.Info(&i, "Committed External Education for record(s) " | &ctx.RecordLabel | ".");
+            If Not &dup Then
+               &ctx.ExtEdSaved = True;
+               If &mods.ExtData Then
+                  &ctx.ExtDataNbr = %This.NextDataNbr(&ctx);
+                  &ctx.ExtEdSaved = &extEd.Load(&ctx, &mods);
                End-If;
 
-               If &mods.ManualCredit Then
-                  /* outcome is already logged in &res */
-                  &trnsSaved = &trns.Load(&ctx);
-                  If %This.Config.CommitEachRecord Then
+               /* CCM runs only if External Education (when selected) saved */
+               If &ctx.ExtEdSaved Then
+                  &res.RecordsLoaded = &res.RecordsLoaded + 1;
+
+                  /* Commit External Education first, so a CCM failure can't
+                     roll it back. */
+                  If %This.Config.CommitEachRecord And
+                        &mods.ExtData Then
                      CommitWork();
-                     If &trnsSaved Then
-                        &res.Info(&i, "Committed Course Credits - Manual for record(s) " | &ctx.RecordLabel | ".");
+                     &res.Info(&i, "Committed External Education for record(s) " | &ctx.RecordLabel | ".");
+                  End-If;
+
+                  If &mods.ManualCredit Then
+                     /* outcome is already logged in &res */
+                     &trnsSaved = &trns.Load(&ctx);
+                     If %This.Config.CommitEachRecord Then
+                        CommitWork();
+                        If &trnsSaved Then
+                           &res.Info(&i, "Committed Course Credits - Manual for record(s) " | &ctx.RecordLabel | ".");
+                        End-If;
                      End-If;
                   End-If;
                End-If;
@@ -560,6 +580,7 @@ method MakeCourseItem
 
    &item.ExtTermType = &xw.Lookup("EXT_TERM_TYPE", &sessionType);
    If All(&month) Then
+      &item.TermKey = Upper(&sessionType) | ":" | &month;
       &item.ExtTerm = &xw.LookupFirst("EXT_TERM", CreateArray(&sessionType | ":" | &month, "*:" | &month));
    End-If;
 
@@ -569,6 +590,15 @@ method MakeCourseItem
 
    &item.UnitType = &xw.Lookup("UNT_TYPE", &course.CourseCreditUnits);
 
+   /* units taken: some senders send only CourseCreditEarned (e.g. credit
+      by exam or prior credit) */
+   &item.UnitsTaken = &course.CourseCreditValue;
+   If &item.UnitsTaken = 0 Then
+      &item.UnitsTaken = &course.CourseCreditEarned;
+   End-If;
+
+   &item.Grade = &xw.CourseGrade(&course.CourseAcademicGradeScaleCode, &course.CourseAcademicGrade);
+
    /* ---- skip rules ---- */
    If Upper(&course.CourseCreditBasis) = "TRANSFERCREDIT" Then
       &item.SkipReason = "credit the sending school accepted from another school (CourseCreditBasis TransferCredit)";
@@ -576,6 +606,16 @@ method MakeCourseItem
       If &chk.IsBlank(&course.CourseSubjectAbbreviation) Or
             &chk.IsBlank(&course.CourseNumber) Then
          &item.SkipReason = "no CourseSubjectAbbreviation or CourseNumber";
+      End-If;
+   End-If;
+
+   /* no grade (in progress): CRSE_GRADE_INPUT is required */
+   If &chk.IsBlank(&item.SkipReason) And
+         &chk.IsBlank(&item.Grade) Then
+      If &chk.IsSet(%This.Config.UngradedCourseGrade) Then
+         &item.Grade = %This.Config.UngradedCourseGrade;
+      Else
+         &item.SkipReason = "no grade (in progress?); set Config.UngradedCourseGrade to load these";
       End-If;
    End-If;
 
@@ -742,6 +782,42 @@ method IsDuplicateModel
 
    SQLExec("SELECT 'Y' FROM PS_TRNS_CRSE_SCH WHERE EMPLID = :1 AND ACAD_CAREER = :2 AND INSTITUTION = :3 AND EXT_ORG_ID = :4", &ctx.Emplid, &ctx.AcadCareer, %This.Config.Institution, &ctx.ExtOrgId, &found);
    Return (&found = "Y");
+end-method;
+
+method MissingTerms
+   /+ &ctx as UW_PESC:Utilities:UW_PESC_LOAD:RecordContext +/
+   /+ Returns String +/
+   /* Crosswalk keys of courses that will load but have no EXT_TERM, e.g.
+      "QUARTER:10 (8 courses), QUARTER:01 (6 courses)". Blank = all set. */
+   Local UW_PESC:Utilities:UW_PESC_LOAD:CourseItem &item;
+   Local array of string &keys = CreateArrayRept("", 0);
+   Local array of number &counts = CreateArrayRept(0, 0);
+   Local array of string &parts = CreateArrayRept("", 0);
+   Local string &key;
+   Local integer &i, &at;
+
+   For &i = 1 To &ctx.Courses.Len
+      &item = &ctx.Courses [&i];
+      If &chk.IsBlank(&item.SkipReason) And
+            &chk.IsBlank(&item.ExtTerm) Then
+         &key = &item.TermKey;
+         If None(&key) Then
+            &key = "(no session date or designator)";
+         End-If;
+         &at = &keys.Find(&key);
+         If &at = 0 Then
+            &keys.Push(&key);
+            &counts.Push(1);
+         Else
+            &counts [&at] = &counts [&at] + 1;
+         End-If;
+      End-If;
+   End-For;
+
+   For &i = 1 To &keys.Len
+      &parts.Push(&keys [&i] | " (" | &counts [&i] | " course(s))");
+   End-For;
+   Return &parts.Join(", ", "", "");
 end-method;
 
 method LogDryRun
